@@ -1,77 +1,86 @@
 "use server";
 
-import  {db}  from "@/lib/db";
+import { db } from "@/lib/db";
 import { currentUser } from "@clerk/nextjs/server";
-import { success } from "zod";
 
 export const onBoardUser = async () => {
-    try {
-        const user = await currentUser();
+  try {
+    const user = await currentUser();
 
-        if(!user){
-            return {success: false, error: "No authenticated user found"};
-        }
-
-        const {id, firstName, lastName, imageUrl, emailAddresses} = user;
-
-        const newUser = await db.user.upsert({
-            where:{
-                clerkId:id
-            },
-            update:{
-                firstName: firstName || null,
-                lastName: lastName || null,
-                imageUrl: imageUrl || null,
-                email: emailAddresses[0].emailAddress || "",
-            },
-            create:{
-                clerkId:id,
-                firstName: firstName || null,
-                lastName: lastName || null,
-                imageUrl: imageUrl || null,
-                email: emailAddresses[0].emailAddress || "",
-            }
-        })
-
-        return{
-            success: true,
-            user: newUser,
-            message: "User onboarded successfully"
-        }
-    } catch (error) {
-        console.error("Error onbporading user", error)
-        return{
-            success: false,
-            error: "Failed to onboard user"
-        }
+    if (!user) {
+      return { success: false, error: "No authenticated user found" };
     }
+
+    const { id, firstName, lastName, imageUrl, emailAddresses } = user;
+
+    const userData = {
+      firstName: firstName || null,
+      lastName: lastName || null,
+      imageUrl: imageUrl || null,
+      email: emailAddresses[0]?.emailAddress || "",
+    };
+
+    try {
+      const newUser = await db.user.upsert({
+        where: { clerkId: id },
+        update: userData, // Uses the shared object
+        create: {
+          clerkId: id,    // clerkId is required for creation
+          ...userData,    // Spreads the rest of the data
+        },
+      });
+
+      return {
+        success: true,
+        user: newUser,
+        message: "User onboarded successfully",
+      };
+    } catch (error) {
+      return {
+        success: false,
+        message: "Failed to sync user data",
+        error: error.message,
+      };
+    }
+  } catch (error) {
+    console.error("Error onboarding user", error)
+    return {
+      success: false,
+      error: "Failed to onboard user"
+    }
+  }
 }
 
 export const currentUserRole = async () => {
-    try {
-        const user = await currentUser();
+  try {
+    const user = await currentUser();
 
-        if(!user){
-            return {success: false, error: "No authenticated user found"};
-        }
+    if (!user) return null; // No one is logged in
 
-        const {id} = user;
+    const dbUser = await db.user.findUnique({
+      where: { clerkId: user.id },
+      select: { role: true }
+    });
 
-        const userRole = await db.user.findUnique({
-            where:{
-                clerkId:id,
-            },
-            select:{
-                role:true
-            }
-        })
+    return dbUser?.role || "ADMIN";
 
-        return userRole.role;
-        
-    } catch (error) {
-        console.error("Error fetching user role:", error)
-        return{
-            success:false, error: "Failed to fetch user role"
-        }
+  } catch (error) {
+    console.error("Error fetching user role:", error);
+    return null;
+  }
+};
+
+export const getCurrentUser = async () => {
+  const user = await currentUser()
+
+  const dbUser = await db.user.findUnique({
+    where: {
+      clerkId: user.id
+    },
+    select: {
+      id: true
     }
+  })
+
+  return dbUser;
 }
